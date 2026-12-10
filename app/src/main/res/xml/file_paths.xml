@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 仅开放外发临时暂存区，应用私有扫描库目录绝不对外暴露 -->
+    <cache-path
+        name="shared_staging"
+        path="shared_staging/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
+</paths>

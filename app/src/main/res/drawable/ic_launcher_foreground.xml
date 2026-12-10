@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Document page -->
+    <path
+        android:fillColor="#FFFDF9"
+        android:pathData="M34,24 L62,24 L74,36 L74,84 L34,84 Z" />
+    <path
+        android:fillColor="#DCECE3"
+        android:pathData="M62,24 L62,36 L74,36 Z" />
+    <!-- Text lines -->
+    <path
+        android:fillColor="#2E7D5B"
+        android:pathData="M41,45 h24 v3 h-24 z M41,54 h26 v3 h-26 z M41,63 h18 v3 h-18 z" />
+    <!-- Mint scan beam -->
+    <path
+        android:fillColor="#5CD69C"
+        android:pathData="M28,58 h52 v3.5 h-52 z" />
+    <!-- Corner scan brackets -->
+    <path
+        android:strokeColor="#A7F3D0"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M26,33 L26,22 L37,22 M71,22 L82,22 L82,33 M26,75 L26,86 L37,86 M71,86 L82,86 L82,75" />
+</vector>
