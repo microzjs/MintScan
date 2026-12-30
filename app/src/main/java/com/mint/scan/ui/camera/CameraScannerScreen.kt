@@ -370,62 +370,56 @@ fun CameraScannerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // 竖向标准 A4（1 : √2）参考框 + 经 FILL_CENTER 精确映射的 DocAligner 神经网络绿框
+                // 单一清爽取景框设计（彻底消除双框重叠困惑）：
+                // - 证件模式：仅展示单一居中横向 85.6:54 证件对准框（AI 检测到卡片时四角变薄荷绿确认）
+                // - 文档模式：AI 锁定纸张后仅展示单一绿色 AI 识别框；未锁定时仅展示四角极简对准角标
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val topSafe = 104.dp.toPx()
                     val bottomSafe = 232.dp.toPx()
                     val availW = (size.width - 40.dp.toPx()).coerceAtLeast(100f)
                     val availH = (size.height - topSafe - bottomSafe).coerceAtLeast(100f)
+                    val overlay = liveOverlay
 
-                    val guideRect = if (isIdMode) {
+                    if (isIdMode) {
                         val cardRatio = 85.6f / 54.0f
-                        val w = min(availW * 0.92f, availH * 0.56f * cardRatio)
+                        val w = min(availW * 0.92f, availH * 0.54f * cardRatio)
                         val h = w / cardRatio
                         val left = (size.width - w) / 2f
                         val top = topSafe + (availH - h) / 2f
-                        ComposeRect(left, top, left + w, top + h)
-                    } else {
-                        val a4Ratio = 1f / sqrt(2f)
-                        val h = min(availH * 0.92f, (availW * 0.92f) / a4Ratio)
-                        val w = h * a4Ratio
-                        val left = (size.width - w) / 2f
-                        val top = topSafe + (availH - h) / 2f
-                        ComposeRect(left, top, left + w, top + h)
-                    }
+                        val cardRect = ComposeRect(left, top, left + w, top + h)
 
-                    val fullPath = Path().apply { addRect(ComposeRect(0f, 0f, size.width, size.height)) }
-                    val holePath = Path().apply { addRect(guideRect) }
-                    val scrimPath = Path().apply { op(fullPath, holePath, PathOperation.Difference) }
-                    drawPath(scrimPath, color = Color.Black.copy(alpha = 0.30f))
+                        val fullPath = Path().apply { addRect(ComposeRect(0f, 0f, size.width, size.height)) }
+                        val holePath = Path().apply { addRect(cardRect) }
+                        val scrimPath = Path().apply { op(fullPath, holePath, PathOperation.Difference) }
+                        drawPath(scrimPath, color = Color.Black.copy(alpha = 0.44f))
 
-                    drawRect(
-                        color = Color.White.copy(alpha = 0.42f),
-                        topLeft = Offset(guideRect.left, guideRect.top),
-                        size = guideRect.size,
-                        style = Stroke(width = 1.2.dp.toPx())
-                    )
-
-                    val arm = 24.dp.toPx()
-                    val bracketColor = if (liveOverlay != null) MintColors.MintBright else Color.White
-                    val stroke = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
-                    val brackets = Path().apply {
-                        moveTo(guideRect.left, guideRect.top + arm)
-                        lineTo(guideRect.left, guideRect.top)
-                        lineTo(guideRect.left + arm, guideRect.top)
-                        moveTo(guideRect.right - arm, guideRect.top)
-                        lineTo(guideRect.right, guideRect.top)
-                        lineTo(guideRect.right, guideRect.top + arm)
-                        moveTo(guideRect.right, guideRect.bottom - arm)
-                        lineTo(guideRect.right, guideRect.bottom)
-                        lineTo(guideRect.right - arm, guideRect.bottom)
-                        moveTo(guideRect.left + arm, guideRect.bottom)
-                        lineTo(guideRect.left, guideRect.bottom)
-                        lineTo(guideRect.left, guideRect.bottom - arm)
-                    }
-                    drawPath(brackets, color = bracketColor, style = stroke)
-
-                    val overlay = liveOverlay
-                    if (overlay != null && overlay.sourceWidth > 0 && overlay.sourceHeight > 0) {
+                        val cardLocked = overlay != null
+                        val frameColor = if (cardLocked) MintColors.MintBright else Color.White
+                        drawRect(
+                            color = frameColor.copy(alpha = 0.55f),
+                            topLeft = Offset(cardRect.left, cardRect.top),
+                            size = cardRect.size,
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                        val arm = 24.dp.toPx()
+                        val stroke = Stroke(width = 3.6.dp.toPx(), cap = StrokeCap.Round)
+                        val brackets = Path().apply {
+                            moveTo(cardRect.left, cardRect.top + arm)
+                            lineTo(cardRect.left, cardRect.top)
+                            lineTo(cardRect.left + arm, cardRect.top)
+                            moveTo(cardRect.right - arm, cardRect.top)
+                            lineTo(cardRect.right, cardRect.top)
+                            lineTo(cardRect.right, cardRect.top + arm)
+                            moveTo(cardRect.right, cardRect.bottom - arm)
+                            lineTo(cardRect.right, cardRect.bottom)
+                            lineTo(cardRect.right - arm, cardRect.bottom)
+                            moveTo(cardRect.left + arm, cardRect.bottom)
+                            lineTo(cardRect.left, cardRect.bottom)
+                            lineTo(cardRect.left, cardRect.bottom - arm)
+                        }
+                        drawPath(brackets, color = frameColor, style = stroke)
+                    } else if (overlay != null && overlay.sourceWidth > 0 && overlay.sourceHeight > 0) {
+                        // AI 已识别出纸张：只显示这唯一一个贴合纸张的薄荷绿识别框
                         val srcW = overlay.sourceWidth.toFloat()
                         val srcH = overlay.sourceHeight.toFloat()
                         val fillScale = max(size.width / srcW, size.height / srcH)
@@ -449,12 +443,38 @@ fun CameraScannerScreen(
                             lineTo(bl.x, bl.y)
                             close()
                         }
-                        drawPath(quadPath, color = MintColors.MintBright.copy(alpha = 0.16f))
+                        drawPath(quadPath, color = MintColors.MintBright.copy(alpha = 0.14f))
                         drawPath(quadPath, color = MintColors.MintBright, style = Stroke(width = 3.dp.toPx()))
                         listOf(tl, tr, br, bl).forEach { pt ->
                             drawCircle(Color.White, radius = 6.dp.toPx(), center = pt)
                             drawCircle(MintColors.MintPrimary, radius = 3.5.dp.toPx(), center = pt)
                         }
+                    } else {
+                        // 未检测到纸张时：仅显示极简竖向 A4 四角虚引角标（不画遮罩不画死框）
+                        val a4Ratio = 1f / sqrt(2f)
+                        val h = min(availH * 0.90f, (availW * 0.90f) / a4Ratio)
+                        val w = h * a4Ratio
+                        val left = (size.width - w) / 2f
+                        val top = topSafe + (availH - h) / 2f
+                        val hintRect = ComposeRect(left, top, left + w, top + h)
+
+                        val arm = 22.dp.toPx()
+                        val stroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                        val ticks = Path().apply {
+                            moveTo(hintRect.left, hintRect.top + arm)
+                            lineTo(hintRect.left, hintRect.top)
+                            lineTo(hintRect.left + arm, hintRect.top)
+                            moveTo(hintRect.right - arm, hintRect.top)
+                            lineTo(hintRect.right, hintRect.top)
+                            lineTo(hintRect.right, hintRect.top + arm)
+                            moveTo(hintRect.right, hintRect.bottom - arm)
+                            lineTo(hintRect.right, hintRect.bottom)
+                            lineTo(hintRect.right - arm, hintRect.bottom)
+                            moveTo(hintRect.left + arm, hintRect.bottom)
+                            lineTo(hintRect.left, hintRect.bottom)
+                            lineTo(hintRect.left, hintRect.bottom - arm)
+                        }
+                        drawPath(ticks, color = Color.White.copy(alpha = 0.58f), style = stroke)
                     }
 
                     // 点击对焦环反馈
@@ -511,11 +531,11 @@ fun CameraScannerScreen(
                 shape = RoundedCornerShape(999.dp)
             ) {
                 val statusText = when (captureMode) {
-                    CaptureMode.ID_CARD_FRONT -> "证件拼图 · 1/2 拍正面"
-                    CaptureMode.ID_CARD_BACK -> "证件拼图 · 2/2 拍反面"
+                    CaptureMode.ID_CARD_FRONT -> "证件正面（人像面）· 放入框内点击拍照"
+                    CaptureMode.ID_CARD_BACK -> "证件反面（国徽面）· 放入框内点击拍照"
                     CaptureMode.DOCUMENT -> when {
-                        liveOverlay != null -> "AI 已精准锁定四角 · ${"%.1f".format(currentZoomRatio)}x"
-                        else -> "双指可缩放 · 裁边后自动复原竖版 A4"
+                        liveOverlay != null -> "已锁定文档边缘 · ${"%.1f".format(currentZoomRatio)}x"
+                        else -> "对准文档自动识别 · 双指可缩放"
                     }
                 }
                 Text(

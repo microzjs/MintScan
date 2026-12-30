@@ -432,8 +432,8 @@ class DocumentRepository(
         backPath: String,
         watermarkConfig: WatermarkConfig
     ): DocumentEntity? = withContext(Dispatchers.Default) {
-        val frontRaw = BitmapUtils.decodeFileSampled(frontPath, maxLongEdge = 2200) ?: return@withContext null
-        val backRaw = BitmapUtils.decodeFileSampled(backPath, maxLongEdge = 2200) ?: run {
+        val frontRaw = BitmapUtils.decodeFileSampled(frontPath, maxLongEdge = 2400) ?: return@withContext null
+        val backRaw = BitmapUtils.decodeFileSampled(backPath, maxLongEdge = 2400) ?: run {
             frontRaw.recycle()
             return@withContext null
         }
@@ -441,21 +441,25 @@ class DocumentRepository(
         val frontDet = neuralDetector.detect(frontRaw) ?: DocumentVisionEngine.detectDocumentQuad(frontRaw)
         val backDet = neuralDetector.detect(backRaw) ?: DocumentVisionEngine.detectDocumentQuad(backRaw)
 
+        // 证件裁剪时向外温和留出 1.2% 安全余量，防止圆角卡片边缘或文字被裁切过度
         val frontCard = if (!frontDet.usedFallback && frontDet.quad.isConvexAndValid()) {
-            DocumentVisionEngine.warpPerspective(frontRaw, frontDet.quad, normalizeA4Ratio = false, maxLongEdge = 1600)
+            val safeQuad = expandQuadSlightly(frontDet.quad, 1.024f)
+            DocumentVisionEngine.warpPerspective(frontRaw, safeQuad, normalizeA4Ratio = false, maxLongEdge = 1800)
         } else {
-            frontRaw.copy(Bitmap.Config.ARGB_8888, false)
+            cropCenterIdCardFallback(frontRaw)
         }
         val backCard = if (!backDet.usedFallback && backDet.quad.isConvexAndValid()) {
-            DocumentVisionEngine.warpPerspective(backRaw, backDet.quad, normalizeA4Ratio = false, maxLongEdge = 1600)
+            val safeQuad = expandQuadSlightly(backDet.quad, 1.024f)
+            DocumentVisionEngine.warpPerspective(backRaw, safeQuad, normalizeA4Ratio = false, maxLongEdge = 1800)
         } else {
-            backRaw.copy(Bitmap.Config.ARGB_8888, false)
+            cropCenterIdCardFallback(backRaw)
         }
         frontRaw.recycle()
         backRaw.recycle()
 
-        val frontEnhanced = ImageEnhancer.enhance(frontCard, ScanFilter.COLOR_ENHANCED)
-        val backEnhanced = ImageEnhancer.enhance(backCard, ScanFilter.COLOR_ENHANCED)
+        // 证件专用高保真自然还原（绝不使用白纸漂白滤镜，完整保留人像、国徽与淡蓝底纹细节！）
+        val frontEnhanced = ImageEnhancer.enhanceIdCard(frontCard)
+        val backEnhanced = ImageEnhancer.enhanceIdCard(backCard)
         frontCard.recycle()
         backCard.recycle()
 
@@ -474,7 +478,7 @@ class DocumentRepository(
         val pageId = PrivateStorageManager.newId()
         val origFile = storage.createOriginalFile(doc.id, pageId)
         val procFile = storage.createProcessedFile(doc.id, pageId)
-        BitmapUtils.saveJpeg(a4Bitmap, origFile, quality = 94)
+        BitmapUtils.saveJpeg(a4Bitmap, origFile, quality = 95)
         origFile.copyTo(procFile, overwrite = true)
         val w = a4Bitmap.width
         val h = a4Bitmap.height
@@ -493,12 +497,41 @@ class DocumentRepository(
             quadSerialized = DocumentQuad.fullFrame().serialize(),
             filterName = ScanFilter.ORIGINAL.name,
             a4LayoutMode = A4LayoutMode.FILL_A4.name,
+            trimBorders = false,
             detectionConfidence = 1f,
             status = PageStatus.READY.name
         )
         dao.upsertPage(page)
         dao.refreshDocumentSummary(doc.id, System.currentTimeMillis())
         dao.getDocumentById(doc.id)
+    }
+
+    private fun expandQuadSlightly(quad: DocumentQuad, factor: Float): DocumentQuad {
+        val pts = quad.points()
+        val cx = pts.map { it.x }.average().toFloat()
+        val cy = pts.map { it.y }.average().toFloat()
+        fun expand(p: com.mint.scan.domain.model.NormalizedPoint) =
+            com.mint.scan.domain.model.NormalizedPoint(
+                x = (cx + (p.x - cx) * factor).coerceIn(0f, 1f),
+                y = (cy + (p.y - cy) * factor).coerceIn(0f, 1f)
+            )
+        return DocumentQuad(
+            topLeft = expand(quad.topLeft),
+            topRight = expand(quad.topRight),
+            bottomRight = expand(quad.bottomRight),
+            bottomLeft = expand(quad.bottomLeft)
+        )
+    }
+
+    private fun cropCenterIdCardFallback(source: Bitmap): Bitmap {
+        val cardRatio = 85.6f / 54.0f
+        val w = source.width
+        val h = source.height
+        val targetW = (w * 0.88f).toInt().coerceAtLeast(100)
+        val targetH = (targetW / cardRatio).toInt().coerceAtMost((h * 0.60f).toInt()).coerceAtLeast(60)
+        val left = ((w - targetW) / 2).coerceAtLeast(0)
+        val top = ((h - targetH) / 2).coerceAtLeast(0)
+        return Bitmap.createBitmap(source, left, top, targetW.coerceAtMost(w - left), targetH.coerceAtMost(h - top))
     }
 
     private suspend fun markPageError(page: PageEntity): PageEntity {

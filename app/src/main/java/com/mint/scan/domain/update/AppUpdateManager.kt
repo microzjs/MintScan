@@ -105,20 +105,44 @@ object AppUpdateManager {
         }
     }
 
+    private val trustedDownloadHosts = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "ghfast.top"
+    )
+
+    fun isTrustedDownloadUrl(urlStr: String): Boolean {
+        return try {
+            val url = URL(urlStr)
+            url.protocol.equals("https", ignoreCase = true) &&
+                trustedDownloadHosts.any { allowed ->
+                    url.host.equals(allowed, ignoreCase = true) ||
+                        url.host.endsWith(".$allowed", ignoreCase = true)
+                }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     suspend fun downloadApk(
         context: Context,
         downloadUrl: String,
         versionTag: String,
         onProgress: (percent: Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val safeTag = versionTag.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        if (!isTrustedDownloadUrl(downloadUrl)) {
+            return@withContext Result.failure(SecurityException("拒绝下载非受信任来源的更新包"))
+        }
+        val safeTag = versionTag.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.', '_')
+            .ifBlank { "update" }
         val destDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val targetFile = File(destDir, "MintScan_${safeTag}.apk")
 
         val candidateUrls = listOf(
             downloadUrl,
             "https://ghfast.top/$downloadUrl"
-        )
+        ).filter { isTrustedDownloadUrl(it) }
 
         var lastError: Throwable? = null
         for (urlStr in candidateUrls) {
